@@ -1,0 +1,101 @@
+# exchange.py
+# Run: python exchange.py
+from flask import Flask, request, jsonify
+from threading import Thread
+import time
+import random
+
+app = Flask(__name__)
+
+# In-memory state
+STATE = {
+    "price": 1.00,                  # price of TOKEN in USD
+    "balances": {},                 # {username: {"USD": float, "TOKEN": float}}
+    "trades": []                    # list of executed trades
+}
+
+PRICE_UPDATE_INTERVAL = 2  # seconds
+
+def ensure_account(user):
+    if user not in STATE["balances"]:
+        STATE["balances"][user] = {"USD": 1000.0, "TOKEN": 0.0}  # starter funds
+
+@app.route("/price", methods=["GET"])
+def get_price():
+    return jsonify({"price": round(STATE["price"], 6)})
+
+@app.route("/balance", methods=["GET"])
+def get_balance():
+    user = request.args.get("user", "default")
+    ensure_account(user)
+    return jsonify({"user": user, "balance": STATE["balances"][user]})
+
+@app.route("/buy", methods=["POST"])
+def buy_token():
+    data = request.json or {}
+    user = data.get("user", "default")
+    amount_usd = float(data.get("usd", 0))
+    if amount_usd <= 0:
+        return jsonify({"error": "usd must be > 0"}), 400
+
+    ensure_account(user)
+    if STATE["balances"][user]["USD"] < amount_usd:
+        return jsonify({"error": "insufficient USD balance"}), 400
+
+    price = STATE["price"]
+    tokens = amount_usd / price
+
+    STATE["balances"][user]["USD"] -= amount_usd
+    STATE["balances"][user]["TOKEN"] += tokens
+
+    trade = {"side": "buy", "user": user, "usd": amount_usd, "tokens": tokens, "price": price, "time": time.time()}
+    STATE["trades"].append(trade)
+
+    return jsonify({"trade": trade, "balance": STATE["balances"][user]})
+
+@app.route("/sell", methods=["POST"])
+def sell_token():
+    data = request.json or {}
+    user = data.get("user", "default")
+    tokens = float(data.get("tokens", 0))
+    if tokens <= 0:
+        return jsonify({"error": "tokens must be > 0"}), 400
+
+    ensure_account(user)
+    if STATE["balances"][user]["TOKEN"] < tokens:
+        return jsonify({"error": "insufficient TOKEN balance"}), 400
+
+    price = STATE["price"]
+    usd = tokens * price
+
+    STATE["balances"][user]["TOKEN"] -= tokens
+    STATE["balances"][user]["USD"] += usd
+
+    trade = {"side": "sell", "user": user, "usd": usd, "tokens": tokens, "price": price, "time": time.time()}
+    STATE["trades"].append(trade)
+
+    return jsonify({"trade": trade, "balance": STATE["balances"][user]})
+
+@app.route("/trades", methods=["GET"])
+def list_trades():
+    return jsonify({"trades": STATE["trades"]})
+
+def price_updater():
+    """A tiny simulated price feed — random walk with small drift."""
+    while True:
+        # random percent change between -1% and +1%
+        pct = random.uniform(-0.01, 0.01)
+        # small positive drift so price doesn't trivially trend to zero
+        STATE["price"] *= (1 + pct + 0.0002)
+        # keep price in sane bounds
+        if STATE["price"] < 0.001:
+            STATE["price"] = 0.001
+        if STATE["price"] > 10000:
+            STATE["price"] = 10000
+        time.sleep(PRICE_UPDATE_INTERVAL)
+
+if __name__ == "__main__":
+    t = Thread(target=price_updater, daemon=True)
+    t.start()
+    # Flask default server, accessible at http://127.0.0.1:5000
+    app.run(debug=True, host="127.0.0.1", port=5000)
