@@ -1,0 +1,75 @@
+# client.py
+# Usage examples:
+#   python client.py price
+#   python client.py balance alice
+#   python client.py buy alice 50
+#   python client.py sell alice 2.5
+#   python client.py trades
+#
+# Run: python client.py <command> [args...]
+import sys
+import requests
+import json
+
+API = "http://127.0.0.1:5000"
+
+def pretty(resp):
+    try:
+        return json.dumps(resp.json(), indent=2)
+    except:
+        return str(resp.text)
+
+def cmd_price():
+    r = requests.get(f"{API}/price")
+    print(pretty(r))
+
+def cmd_balance(user="default"):
+    r = requests.get(f"{API}/balance", params={"user": user})
+    print(pretty(r))
+
+def cmd_buy(user, usd):
+    r = requests.post(f"{API}/buy", json={"user": user, "usd": usd})
+    print(pretty(r))
+
+def cmd_sell(user, tokens):
+    r = requests.post(f"{API}/sell", json={"user": user, "tokens": tokens})
+    print(pretty(r))
+
+def cmd_trades():
+    r = requests.get(f"{API}/trades")
+    print(pretty(r))
+
+USAGE = """Usage:
+  python client.py price
+  python client.py balance <user>
+  python client.py buy <user> <usd_amount>
+  python client.py sell <user> <token_amount>
+  python client.py trades
+"""
+
+def main(argv):
+    if len(argv) < 2:
+        print(USAGE); return
+    cmd = argv[1].lower()
+    if cmd == "price":
+        cmd_price()
+    elif cmd == "balance":
+        user = argv[2] if len(argv) > 2 else "default"
+        cmd_balance(user)
+    elif cmd == "buy":
+        if len(argv) < 4:
+            print("need user and usd amount"); return
+        user = argv[2]; usd = float(argv[3])
+        cmd_buy(user, usd)
+    elif cmd == "sell":
+        if len(argv) < 4:
+            print("need user and token amount"); return
+        user = argv[2]; tokens = float(argv[3])
+        cmd_sell(user, tokens)
+    elif cmd == "trades":
+        cmd_trades()
+    else:
+        print("unknown command"); print(USAGE)
+
+if __name__ == "__main__":
+    main(sys.argv)
